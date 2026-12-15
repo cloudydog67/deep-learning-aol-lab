@@ -1,9 +1,3 @@
-"""
-COSC6051 Deep Learning Project - Fruit Image Generation with Autoencoders
-Compares a custom Convolutional Autoencoder (CAE) and a Variational Autoencoder (VAE)
-on the fresh fruit dataset (freshapples, freshbanana, freshoranges).
-"""
-
 import argparse
 import json
 import os
@@ -27,13 +21,11 @@ import tensorflow as tf
 from tensorflow import keras
 from tensorflow.keras import layers
 
-# Reproducibility
 SEED = 42
 random.seed(SEED)
 np.random.seed(SEED)
 tf.random.set_seed(SEED)
 
-# Dataset location & core hyperparameters
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dataset")
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
@@ -48,7 +40,6 @@ LEARNING_RATE = 1e-3
 KL_WARMUP_EPOCHS = 80
 BETA_MAX = 0.5
 
-# Fruit-matched colors for plots
 CLASS_COLORS = {
     "freshapples": "#d63031",
     "freshbanana": "#e1b12c",
@@ -61,9 +52,6 @@ CLASS_LABELS = {
 }
 
 
-# ---------------------------------------------------------------------------
-# 1. Exploratory Data Analysis (EDA)
-# ---------------------------------------------------------------------------
 def run_eda(dataset_path):
     print("\n[1] Exploratory Data Analysis (EDA)")
     classes = sorted(
@@ -83,13 +71,10 @@ def run_eda(dataset_path):
                 w, h = im.size
                 rgb = np.array(im.convert("RGB"), dtype=np.float32)
 
-            # Brightness & contrast stats
             gray = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
             mean_bright = float(gray.mean())
             std_contrast = float(gray.std())
 
-            # Quick heuristic to estimate foreground coverage and distinct fruit blobs
-            # Most photos have near-white studio backgrounds, though a few have colored backdrops
             border_pixels = np.concatenate([
                 rgb[0, :, :], rgb[-1, :, :], rgb[:, 0, :], rgb[:, -1, :]
             ], axis=0)
@@ -98,7 +83,6 @@ def run_eda(dataset_path):
             fg_mask = dist_from_bg > 30.0
             fg_ratio = float(fg_mask.mean())
 
-            # Downsample mask for fast connected-component count (ignore tiny speckles)
             small_mask = fg_mask[::4, ::4]
             small_mask = ndimage.binary_opening(small_mask, iterations=1)
             labeled, n_raw = ndimage.label(small_mask)
@@ -151,7 +135,6 @@ def run_eda(dataset_path):
             f"est multi-blob={multi_pct:.1f}%"
         )
 
-    # Plot 1: Sample fruit images (3 classes x 5 random samples)
     rng = random.Random(SEED)
     fig, axes = plt.subplots(len(classes), 5, figsize=(13, 7.5))
     for row_idx, cls in enumerate(classes):
@@ -178,10 +161,8 @@ def run_eda(dataset_path):
     plt.savefig(os.path.join(OUTPUT_DIR, "01_eda_samples.png"), dpi=140)
     plt.close(fig)
 
-    # Plot 2: Resolution, lighting, class balance, and foreground complexity
     fig, axes = plt.subplots(2, 2, figsize=(12.5, 9))
 
-    # (a) Class balance
     ax = axes[0, 0]
     counts = [eda_stats[c]["count"] for c in classes]
     bars = ax.bar(
@@ -204,7 +185,6 @@ def run_eda(dataset_path):
     ax.set_title("Class Distribution (Total = 656)")
     ax.grid(axis="y", linestyle="--", alpha=0.35)
 
-    # (b) Resolution variation (Width vs Height)
     ax = axes[0, 1]
     for cls in classes:
         sub = [r for r in records if r["class"] == cls]
@@ -213,7 +193,6 @@ def run_eda(dataset_path):
             [r["height"] for r in sub],
             s=22, alpha=0.65, label=CLASS_LABELS[cls], color=CLASS_COLORS[cls],
         )
-    max_dim = max(max(r["width"], r["height"]) for r in records)
     ax.plot([100, 550], [100, 550], "k--", alpha=0.4, linewidth=1, label="1:1 square")
     ax.set_xlabel("Original Width (px)")
     ax.set_ylabel("Original Height (px)")
@@ -221,7 +200,6 @@ def run_eda(dataset_path):
     ax.legend(fontsize=8.5)
     ax.grid(True, linestyle="--", alpha=0.35)
 
-    # (c) Lighting / brightness variation
     ax = axes[1, 0]
     for cls in classes:
         vals = [r["brightness"] for r in records if r["class"] == cls]
@@ -235,7 +213,6 @@ def run_eda(dataset_path):
     ax.legend(fontsize=8.5)
     ax.grid(axis="y", linestyle="--", alpha=0.35)
 
-    # (d) Foreground area vs contrast (subject count & background complexity proxy)
     ax = axes[1, 1]
     for cls in classes:
         sub = [r for r in records if r["class"] == cls]
@@ -258,9 +235,6 @@ def run_eda(dataset_path):
     return classes, eda_stats
 
 
-# ---------------------------------------------------------------------------
-# 2. Load Dataset and Preprocessing
-# ---------------------------------------------------------------------------
 def load_and_preprocess(dataset_path, classes, img_size=IMG_SIZE):
     print("\n[2] Loading Dataset & Preprocessing")
     print(f"PATH = {dataset_path}")
@@ -274,14 +248,12 @@ def load_and_preprocess(dataset_path, classes, img_size=IMG_SIZE):
             if not fname.lower().endswith((".png", ".jpg", ".jpeg")):
                 continue
             fpath = os.path.join(cls_dir, fname)
-            # Load in RGB mode and resize uniformly
             img = Image.open(fpath).convert("RGB").resize(
                 (img_size, img_size), Image.Resampling.BILINEAR
             )
             images.append(np.asarray(img))
             labels.append(label_idx)
 
-    # Convert to float32 and normalize pixels into [0, 1]
     X = np.array(images, dtype=np.float32) / 255.0
     y = np.array(labels, dtype=np.int32)
 
@@ -290,11 +262,7 @@ def load_and_preprocess(dataset_path, classes, img_size=IMG_SIZE):
     return X, y
 
 
-# ---------------------------------------------------------------------------
-# 3. Data Augmentation and Stratified Split
-# ---------------------------------------------------------------------------
 def build_augmenter():
-    # fill_mode='nearest' keeps bright white backgrounds clean instead of black corners
     return keras.Sequential(
         [
             layers.RandomFlip("horizontal", seed=SEED),
@@ -308,7 +276,6 @@ def build_augmenter():
 
 def split_and_augment(X, y, classes):
     print("\n[3] Stratified Train/Test Split & Data Augmentation")
-    # Split BEFORE augmentation so augmented copies of a test fruit never leak into training
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.20, stratify=y, random_state=SEED
     )
@@ -324,7 +291,6 @@ def split_and_augment(X, y, classes):
 
     augmenter = build_augmenter()
 
-    # Visualize augmentation samples on one fruit from each class
     fig, axes = plt.subplots(3, 5, figsize=(11.5, 6.8))
     for row_idx, cls in enumerate(classes):
         idx = int(np.where(y_train == row_idx)[0][0])
@@ -366,11 +332,7 @@ def make_train_dataset(X_train, augmenter, batch_size=BATCH_SIZE, return_pair=Tr
     return ds.prefetch(tf.data.AUTOTUNE)
 
 
-# ---------------------------------------------------------------------------
-# 4. First Model: Custom Convolutional Autoencoder (CAE)
-# ---------------------------------------------------------------------------
 def build_cae(img_size=IMG_SIZE, latent_dim=LATENT_DIM):
-    # Encoder: 64 -> 32 -> 16 -> 8 -> 4 -> latent_dim
     enc_in = keras.Input(shape=(img_size, img_size, 3), name="cae_input")
     x = enc_in
     for filters in [32, 64, 128, 256]:
@@ -382,8 +344,6 @@ def build_cae(img_size=IMG_SIZE, latent_dim=LATENT_DIM):
     latent = layers.Dense(latent_dim, name="latent_vector")(x)
     encoder = keras.Model(enc_in, latent, name="cae_encoder")
 
-    # Decoder: latent_dim -> 4 -> 8 -> 16 -> 32 -> 64
-    # kernel_size=4 with stride=2 helps prevent checkerboard artifacts
     dec_in = keras.Input(shape=(latent_dim,), name="cae_latent_input")
     d = layers.Dense(4 * 4 * 256, use_bias=False)(dec_in)
     d = layers.BatchNormalization()(d)
@@ -395,7 +355,6 @@ def build_cae(img_size=IMG_SIZE, latent_dim=LATENT_DIM):
         d = layers.BatchNormalization()(d)
         d = layers.LeakyReLU(0.2)(d)
 
-    # Final 3x3 conv smooths upsampling edges and maps outputs to [0, 1]
     dec_out = layers.Conv2D(3, kernel_size=3, padding="same", activation="sigmoid", name="cae_output")(d)
     decoder = keras.Model(dec_in, dec_out, name="cae_decoder")
 
@@ -403,13 +362,8 @@ def build_cae(img_size=IMG_SIZE, latent_dim=LATENT_DIM):
     return autoencoder, encoder, decoder
 
 
-# ---------------------------------------------------------------------------
-# 8. Second Model: Custom Variational Autoencoder (VAE)
-# ---------------------------------------------------------------------------
 @keras.utils.register_keras_serializable()
 class Sampling(layers.Layer):
-    """Reparameterization trick: z = z_mean + exp(0.5 * z_log_var) * eps."""
-
     def call(self, inputs):
         z_mean, z_log_var = inputs
         eps = tf.random.normal(shape=tf.shape(z_mean))
@@ -417,7 +371,6 @@ class Sampling(layers.Layer):
 
 
 def build_vae_parts(img_size=IMG_SIZE, latent_dim=LATENT_DIM):
-    # Encoder
     enc_in = keras.Input(shape=(img_size, img_size, 3), name="vae_input")
     x = enc_in
     for filters in [32, 64, 128, 256]:
@@ -435,7 +388,6 @@ def build_vae_parts(img_size=IMG_SIZE, latent_dim=LATENT_DIM):
     z = Sampling(name="z_sampling")([z_mean, z_log_var])
     encoder = keras.Model(enc_in, [z_mean, z_log_var, z], name="vae_encoder")
 
-    # Decoder (matched capacity to CAE so the comparison stays fair)
     dec_in = keras.Input(shape=(latent_dim,), name="vae_latent_input")
     d = layers.Dense(4 * 4 * 256, use_bias=False)(dec_in)
     d = layers.BatchNormalization()(d)
@@ -475,13 +427,11 @@ class FruitVAE(keras.Model):
 
     def call(self, inputs, training=False):
         z_mean, z_log_var, z = self.encoder(inputs, training=training)
-        # Use deterministic mean during inference for cleaner reconstruction
         latent = z if training else z_mean
         return self.decoder(latent, training=training)
 
     def _compute_losses(self, data, training):
         z_mean, z_log_var, z = self.encoder(data, training=training)
-        # Clamp log_var slightly for numerical stability over 300 epochs
         z_log_var = tf.clip_by_value(z_log_var, -10.0, 10.0)
         recon = self.decoder(z if training else z_mean, training=training)
 
@@ -520,8 +470,6 @@ class FruitVAE(keras.Model):
 
 
 class KLAnnealingCallback(keras.callbacks.Callback):
-    """Linearly warms up KL weight to prevent early posterior collapse."""
-
     def __init__(self, warmup_epochs=KL_WARMUP_EPOCHS, beta_max=BETA_MAX):
         super().__init__()
         self.warmup_epochs = warmup_epochs
@@ -556,9 +504,6 @@ class CleanLogCallback(keras.callbacks.Callback):
             )
 
 
-# ---------------------------------------------------------------------------
-# Evaluation & Visualization Helpers
-# ---------------------------------------------------------------------------
 def compute_metrics(originals, reconstructions, labels, classes):
     diff = originals - reconstructions
     mse = float(np.mean(diff ** 2))
@@ -596,12 +541,10 @@ def compute_metrics(originals, reconstructions, labels, classes):
 
 
 def pick_balanced_test_indices(y_test, n_total=10):
-    # Pick 4 apples, 3 bananas, 3 oranges = 10 test images covering all classes
     quotas = [4, 3, 3]
     selected = []
     for cls_idx, q in enumerate(quotas):
         cls_indices = np.where(y_test == cls_idx)[0]
-        # Spread evenly through the sorted test subset for visual variety
         step_positions = np.linspace(0, len(cls_indices) - 1, q, dtype=int)
         selected.extend(cls_indices[step_positions].tolist())
     return selected[:n_total]
@@ -635,7 +578,6 @@ def plot_reconstructions(originals, recons, y_test, classes, indices, title, sav
 
 
 def analyze_and_plot_latent(latents, y, classes, title, save_name):
-    # Dimensionality reduction with both PCA and t-SNE
     pca = PCA(n_components=2, random_state=SEED)
     z_pca = pca.fit_transform(latents)
     var_ratio = pca.explained_variance_ratio_
@@ -694,7 +636,6 @@ def analyze_and_plot_latent(latents, y, classes, title, save_name):
 def plot_vae_generation_and_interpolation(vae_decoder, z_test, y_test, classes):
     fig, axes = plt.subplots(2, 8, figsize=(14, 4.5))
 
-    # Top row: 8 brand-new samples drawn from standard Gaussian prior N(0, I)
     rng = np.random.default_rng(SEED + 7)
     z_rand = rng.normal(0.0, 1.0, size=(8, LATENT_DIM)).astype(np.float32)
     gen_imgs = np.clip(vae_decoder.predict(z_rand, verbose=0), 0.0, 1.0)
@@ -703,7 +644,6 @@ def plot_vae_generation_and_interpolation(vae_decoder, z_test, y_test, classes):
         axes[0, col].set_title(f"z ~ N(0,I) #{col+1}", fontsize=8, pad=4)
         axes[0, col].axis("off")
 
-    # Bottom row: linear interpolation from an apple to an orange in latent space
     apple_idx = int(np.where(y_test == 0)[0][1])
     orange_idx = int(np.where(y_test == 2)[0][1])
     z_start = z_test[apple_idx]
@@ -725,9 +665,6 @@ def plot_vae_generation_and_interpolation(vae_decoder, z_test, y_test, classes):
     plt.close(fig)
 
 
-# ---------------------------------------------------------------------------
-# Main Pipeline
-# ---------------------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(description="Fruit Autoencoder (CAE vs VAE) pipeline")
     parser.add_argument("--skip-cae", action="store_true", help="Reload saved CAE weights instead of retraining")
@@ -737,9 +674,6 @@ def main():
     X, y = load_and_preprocess(PATH, classes, IMG_SIZE)
     X_train, X_test, y_train, y_test, augmenter = split_and_augment(X, y, classes)
 
-    # -----------------------------------------------------------------------
-    # 4 & 5. Build and Train Convolutional Autoencoder (CAE)
-    # -----------------------------------------------------------------------
     print("\n[4 & 5] Building & Training Convolutional Autoencoder (CAE)")
     ep = range(1, EPOCHS + 1)
     cae_meta_path = os.path.join(MODEL_DIR, "cae_meta.json")
@@ -790,7 +724,6 @@ def main():
         cae_final_val_mse = float(cae_hist.history["val_loss"][-1])
         print(f"CAE training finished in {cae_train_sec:.1f}s ({cae_train_sec/60:.2f} min)")
 
-        # Plot CAE training curve
         fig, axes = plt.subplots(1, 2, figsize=(12, 4.4))
         axes[0].plot(ep, cae_hist.history["loss"], label="Train MSE", color="#2980b9", linewidth=1.6)
         axes[0].plot(ep, cae_hist.history["val_loss"], label="Validation MSE", color="#e74c3c", linewidth=1.6)
@@ -812,7 +745,6 @@ def main():
         plt.savefig(os.path.join(OUTPUT_DIR, "04_cae_training_loss.png"), dpi=140)
         plt.close(fig)
 
-        # Save CAE weights & training metadata
         cae_encoder.save(cae_enc_path)
         cae_decoder.save(cae_dec_path)
         with open(cae_meta_path, "w", encoding="utf-8") as f:
@@ -822,9 +754,6 @@ def main():
                 "final_val_mse": cae_final_val_mse,
             }, f, indent=2)
 
-    # -----------------------------------------------------------------------
-    # 6 & 7. CAE Evaluation & Latent Representation
-    # -----------------------------------------------------------------------
     print("\n[6 & 7] Evaluating CAE & Extracting Latent Space")
     cae_recons = np.clip(cae.predict(X_test, batch_size=BATCH_SIZE, verbose=0), 0.0, 1.0)
     cae_metrics = compute_metrics(X_test, cae_recons, y_test, classes)
@@ -853,13 +782,9 @@ def main():
         f"t-SNE 2D Sil: {cae_latent_stats['silhouette_tsne_2d']:.3f}"
     )
 
-    # -----------------------------------------------------------------------
-    # 8. Build, Train & Evaluate Variational Autoencoder (VAE)
-    # -----------------------------------------------------------------------
     print("\n[8] Building & Training Variational Autoencoder (VAE)")
     vae_encoder, vae_decoder = build_vae_parts(IMG_SIZE, LATENT_DIM)
     vae = FruitVAE(vae_encoder, vae_decoder, name="fruit_vae")
-    # Build once so parameter count is initialized
     _ = vae(tf.zeros((1, IMG_SIZE, IMG_SIZE, 3)), training=False)
     print(f"VAE Encoder params: {vae_encoder.count_params():,}")
     print(f"VAE Decoder params: {vae_decoder.count_params():,}")
@@ -884,7 +809,6 @@ def main():
     vae_train_sec = time.time() - t0
     print(f"VAE training finished in {vae_train_sec:.1f}s ({vae_train_sec/60:.2f} min)")
 
-    # Plot VAE training curves (Recon, KL, Val MSE, and KL warmup schedule)
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.3))
     axes[0].plot(ep, vae_hist.history["recon_loss"], label="Train Recon (Sum SE)", color="#2980b9")
     axes[0].plot(ep, vae_hist.history["val_recon_loss"], label="Val Recon (Sum SE)", color="#e74c3c")
@@ -920,7 +844,6 @@ def main():
     vae_encoder.save(os.path.join(MODEL_DIR, "vae_encoder.keras"))
     vae_decoder.save(os.path.join(MODEL_DIR, "vae_decoder.keras"))
 
-    # Evaluate VAE on test set (using z_mean for deterministic evaluation)
     vae_z_mean_test, vae_z_logvar_test, _ = vae_encoder.predict(X_test, batch_size=BATCH_SIZE, verbose=0)
     vae_recons = np.clip(vae_decoder.predict(vae_z_mean_test, batch_size=BATCH_SIZE, verbose=0), 0.0, 1.0)
     vae_metrics = compute_metrics(X_test, vae_recons, y_test, classes)
@@ -949,12 +872,8 @@ def main():
 
     plot_vae_generation_and_interpolation(vae_decoder, vae_z_mean_test, y_test, classes)
 
-    # -----------------------------------------------------------------------
-    # 9. Model Comparison (CAE vs VAE)
-    # -----------------------------------------------------------------------
     print("\n[9] Generating Side-by-Side Comparison (CAE vs VAE)")
 
-    # Plot 11: 3-row Original vs CAE vs VAE on the exact same 10 test images
     n = len(sample_indices)
     fig, axes = plt.subplots(3, n, figsize=(15.5, 5.4))
     for col, idx in enumerate(sample_indices):
@@ -986,7 +905,6 @@ def main():
     plt.savefig(os.path.join(OUTPUT_DIR, "11_comparison_reconstructions.png"), dpi=150)
     plt.close(fig)
 
-    # Plot 12: Side-by-side latent space comparison (PCA & t-SNE)
     fig, axes = plt.subplots(2, 2, figsize=(12.5, 10))
     panels = [
         (0, 0, cae_latent_stats["pca_coords"], f"CAE - PCA 2D ({sum(cae_latent_stats['pca_explained_var'])*100:.1f}% var)"),
@@ -1012,10 +930,8 @@ def main():
     plt.savefig(os.path.join(OUTPUT_DIR, "12_comparison_latent_space.png"), dpi=140)
     plt.close(fig)
 
-    # Plot 13: Quantitative metric comparison bar charts
     fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.5))
 
-    # Overall error metrics (lower is better)
     err_names = ["MSE", "MAE", "RMSE"]
     cae_errs = [cae_metrics["mse"], cae_metrics["mae"], cae_metrics["rmse"]]
     vae_errs = [vae_metrics["mse"], vae_metrics["mae"], vae_metrics["rmse"]]
@@ -1033,7 +949,6 @@ def main():
     axes[0].legend()
     axes[0].grid(axis="y", linestyle="--", alpha=0.35)
 
-    # Per-class PSNR (higher is better)
     x_cls = np.arange(len(classes))
     cae_psnr_cls = [cae_metrics["per_class"][c]["psnr"] for c in classes]
     vae_psnr_cls = [vae_metrics["per_class"][c]["psnr"] for c in classes]
@@ -1050,7 +965,6 @@ def main():
     axes[1].legend()
     axes[1].grid(axis="y", linestyle="--", alpha=0.35)
 
-    # Per-class SSIM (higher is better)
     cae_ssim_cls = [cae_metrics["per_class"][c]["ssim"] for c in classes]
     vae_ssim_cls = [vae_metrics["per_class"][c]["ssim"] for c in classes]
     axes[2].bar(x_cls - w/2, cae_ssim_cls, w, label="CAE", color="#2980b9")
@@ -1071,7 +985,6 @@ def main():
     plt.savefig(os.path.join(OUTPUT_DIR, "13_comparison_metrics.png"), dpi=140)
     plt.close(fig)
 
-    # Save structured summary JSON so the notebook & README cite exact measured values
     summary = {
         "config": {
             "img_size": IMG_SIZE,
