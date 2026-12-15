@@ -1,172 +1,130 @@
-# Fruit Image Reconstruction and Generation with Autoencoders (CAE vs VAE)
+# Fruit Image Reconstruction and Generation (CAE vs VAE)
 
-This repository contains my COSC6051 Deep Learning lab project on learning compressed representations of fruit images using unsupervised neural networks built from scratch in TensorFlow/Keras.
+Deep Learning lab project (COSC6051) comparing two custom autoencoder models built from scratch in TensorFlow/Keras on the fresh fruit dataset (`freshapples`, `freshbanana`, and `freshoranges`).
 
-The project compares two architectures trained on the same 64x64 RGB fruit dataset for 300 epochs each:
-1. **Convolutional Autoencoder (CAE)** — a standard deterministic encoder-decoder optimized directly for pixel reconstruction (MSE).
-2. **Variational Autoencoder (VAE)** — a probabilistic encoder-decoder trained with summed squared reconstruction error plus a KL divergence penalty (using linear KL warmup over the first 80 epochs).
+Both models are trained for 300 epochs on 64x64 RGB images:
+1. Convolutional Autoencoder (CAE), optimized directly with pixel-level MSE loss.
+2. Variational Autoencoder (VAE), trained with summed squared reconstruction error plus a KL divergence term with linear warmup over the first 80 epochs.
 
----
+## Files
 
-## Project Structure
+- `dataset/`: 656 fruit PNGs split into `freshapples`, `freshbanana`, and `freshoranges`
+- `main.py`: full script covering EDA, preprocessing, augmentation, CAE, VAE, latent space plots, and comparison
+- `fruit_autoencoder.ipynb`: notebook version with outputs and figures saved inline
+- `outputs/`: saved plots and `results_summary.json`
+- `requirements.txt`: Python package list
 
-```text
-deep-learning-aol-lab/
-├── dataset/                   # Fresh fruit PNGs (freshapples, freshbanana, freshoranges)
-├── main.py                    # End-to-end runnable script covering all 9 sections
-├── fruit_autoencoder.ipynb    # Executed notebook with inline outputs, plots, and notes
-├── outputs/                   # Generated figures and results_summary.json
-├── requirements.txt           # Python dependencies
-└── README.md
-```
-
----
-
-## Setup and Running
-
-Install the required packages (tested on Python 3.13 with TensorFlow 2.21):
+## How to Run
 
 ```bash
 pip install -r requirements.txt
-```
-
-Run the full pipeline (EDA, preprocessing, augmentation, 300-epoch CAE, 300-epoch VAE, latent space projections, and side-by-side comparison):
-
-```bash
 python main.py
 ```
 
-All charts and `results_summary.json` are saved into `outputs/`, and trained encoder/decoder weights are saved into `models/`. If you already trained the CAE and only want to re-run the VAE and comparison step, pass `--skip-cae`.
+Running `main.py` saves all plots to `outputs/` and model weights to `models/`. If you just want to read through the results and charts without training for ~26 minutes on CPU, open `fruit_autoencoder.ipynb`.
 
-You can also read through [fruit_autoencoder.ipynb](fruit_autoencoder.ipynb) directly on GitHub to view every code block, training log, and chart inline.
+## 1. Exploratory Data Analysis
 
----
+Checking the dataset folder gives 656 `.png` files across three fairly balanced classes. All of them are stored in `RGBA` mode with opaque alpha (255), so converting to RGB does not leave black transparency edges.
 
-## 1. Exploratory Data Analysis (EDA)
-
-The dataset holds **656 `.png` images** across three well-balanced classes (all stored in 4-channel `RGBA` mode with opaque alpha `255`):
-
-| Class | Images | Share | Width Range (Median) | Height Range (Median) | Median Aspect (W/H) | Mean Brightness | Mean Contrast |
+| Class | Images | Share | Width (Median) | Height (Median) | Median Aspect (W/H) | Mean Brightness | Mean Contrast |
 |---|---:|---:|---|---|---:|---:|---:|
-| `freshapples` | 232 | 35.4% | 150–584 px (376) | 142–510 px (384) | 1.01 | 188.2 ± 21.0 | 61.1 |
-| `freshbanana` | 218 | 33.2% | 174–862 px (532) | 128–496 px (391) | 1.38 | 222.9 ± 22.7 | 32.0 |
-| `freshoranges` | 206 | 31.4% | 144–750 px (355) | 138–478 px (330) | 1.11 | 189.7 ± 13.8 | 49.0 |
+| `freshapples` | 232 | 35.4% | 150-584 px (376) | 142-510 px (384) | 1.01 | 188.2 +/- 21.0 | 61.1 |
+| `freshbanana` | 218 | 33.2% | 174-862 px (532) | 128-496 px (391) | 1.38 | 222.9 +/- 22.7 | 32.0 |
+| `freshoranges` | 206 | 31.4% | 144-750 px (355) | 138-478 px (330) | 1.11 | 189.7 +/- 13.8 | 49.0 |
 
-A few things stood out immediately when looking at the images and summary charts:
-- **Resolution and aspect ratio vary a lot by class.** Apples and oranges sit close to a 1:1 square ratio, while bananas stretch noticeably wider (up to 862 px wide). Resizing everything into a 64x64 square slightly compresses wide banana bunches horizontally.
-- **Lighting and backgrounds are mostly studio white, but not always.** Most photos sit on clean bright backdrops with soft drop shadows and glossy highlights (even water droplets on several apples), yet a smaller subset uses pink, light blue, or wooden-table backgrounds. Bananas show the highest average luminance (222.9) and lowest contrast (32.0) because slender yellow shapes leave a lot of bright white space around them.
-- **Subject count is mixed.** Alongside single centered fruits, there are bunches of 2–4 bananas, pairs of stacked/overlapping oranges, orange wedges, and apples/oranges with stems and leaves attached.
+Looking through the sample grid and distributions:
+- Apples and oranges are mostly close to square, while banana images tend to be much wider than tall (up to 862 px wide). Resizing everything into a 64x64 square squeezes wider banana bunches a bit horizontally.
+- Most photos sit on bright white studio backgrounds with soft shadows and glossy highlights, though a handful have pink, blue, or wooden table backdrops. Bananas end up with the highest average brightness (222.9) and lowest contrast (32.0) because thin yellow bananas leave more white space in the frame.
+- Subject count varies from single centered fruits to bunches of 2-4 bananas, stacked oranges, orange slices, and fruits with stems or leaves.
 
 ![Sample Fruit Images](outputs/01_eda_samples.png)
 ![EDA Distributions](outputs/02_eda_distributions.png)
 
----
-
 ## 2. Dataset Loading and Preprocessing
 
-The dataset directory is assigned via the `PATH` variable in `main.py` and loaded with PIL/NumPy:
-- Every image is converted explicitly from `RGBA` to 3-channel **RGB**.
-- Images are resized uniformly to `64 x 64` using bilinear resampling.
-- The combined array `(656, 64, 64, 3)` is cast to `float32` and normalized into `[0.0, 1.0]` by dividing pixel values by `255.0`.
+The dataset directory is set via the `PATH` variable in `main.py`. Every image is loaded in RGB mode, resized to `64 x 64` with bilinear interpolation, converted to `float32`, and normalized by dividing by `255.0` so all pixel values sit in `[0.0, 1.0]`. Final tensor shape is `(656, 64, 64, 3)`.
 
----
+## 3. Data Augmentation and Stratified Split
 
-## 3. Stratified Splitting and Data Augmentation
+Because 656 images is pretty small for 300 epochs of training, I split the dataset first using an 80/20 stratified split (`random_state=42`) before doing any augmentation, so augmented versions of test images never end up in training.
 
-With only 656 images total, overfitting is a real risk over 300 epochs. I split the dataset **first** using an 80/20 **stratified split** (`random_state=42`) so that augmented copies of test images can never leak into the training set:
+- Train set: 524 images (`freshapples`: 185 / 35.3%, `freshbanana`: 174 / 33.2%, `freshoranges`: 165 / 31.5%)
+- Test set: 132 images (`freshapples`: 47 / 35.6%, `freshbanana`: 44 / 33.3%, `freshoranges`: 41 / 31.1%)
 
-- **Train set:** 524 images (`freshapples`: 185 / 35.3%, `freshbanana`: 174 / 33.2%, `freshoranges`: 165 / 31.5%)
-- **Test set:** 132 images (`freshapples`: 47 / 35.6%, `freshbanana`: 44 / 33.3%, `freshoranges`: 41 / 31.1%)
-
-Augmentation is applied on the fly to the training batches only: random horizontal flips, mild rotation (±8% of a full turn), subtle zoom (±8%), and gentle contrast jitter (±10%). Using `fill_mode="nearest"` on rotation and zoom keeps the white studio backgrounds clean instead of introducing dark black triangles in the corners.
+On training batches, I apply random horizontal flips, mild rotation (0.08), slight zoom (0.08), and small contrast changes (0.10). Setting `fill_mode="nearest"` keeps rotated white backgrounds white instead of filling corners with black.
 
 ![Data Augmentation Samples](outputs/03_data_augmentation.png)
 
----
-
 ## 4. Model Architectures
 
-Both models compress a `64 x 64 x 3` image (`12,288` input values) down to a **64-dimensional latent vector** (a **192:1** compression ratio) and reconstruct it back to `64 x 64 x 3`.
+Both models compress a `64 x 64 x 3` image (12,288 values) into a 64-dimensional latent vector (192:1 compression) and reconstruct it back to `64 x 64 x 3`.
 
-### First Model: Convolutional Autoencoder (CAE)
-- **Encoder (`652,064` params):** Four strided `Conv2D` blocks (`32 -> 64 -> 128 -> 256`, `kernel_size=3`, `strides=2`, `padding="same"`), each followed by `BatchNormalization` and `LeakyReLU(0.2)`, downsampling `64 -> 32 -> 16 -> 8 -> 4`, then `Flatten` and `Dense(64)`.
-- **Decoder (`984,931` params):** `Dense(4 * 4 * 256)` + `BN` + `LeakyReLU(0.2)` -> `Reshape((4, 4, 256))`, followed by four `Conv2DTranspose` blocks (`128 -> 64 -> 32 -> 32`, `kernel_size=4`, `strides=2`, `padding="same"`) with `BN` and `LeakyReLU(0.2)`, and a final `Conv2D(3, kernel_size=3, padding="same", activation="sigmoid")`.
-- **Total parameters:** `1,636,995`.
+### Convolutional Autoencoder (CAE)
+- Encoder (652,064 params): four strided `Conv2D` layers (`32 -> 64 -> 128 -> 256`, kernel 3, stride 2, padding `same`) with `BatchNormalization` and `LeakyReLU(0.2)`, downsampling `64 -> 32 -> 16 -> 8 -> 4`, followed by `Flatten` and `Dense(64)`.
+- Decoder (984,931 params): `Dense(4 * 4 * 256)` + `BN` + `LeakyReLU(0.2)`, reshaped to `(4, 4, 256)`, then four `Conv2DTranspose` layers (`128 -> 64 -> 32 -> 32`, kernel 4, stride 2, padding `same`) with `BN` and `LeakyReLU(0.2)`, ending with a 3x3 `Conv2D(3, activation="sigmoid")`.
+- Total: 1,636,995 parameters.
 
-**Why this layout?**
-- Strided convolutions let the encoder learn its downsampling filters instead of throwing away fine position cues like `MaxPooling` does.
-- `BatchNormalization` paired with `LeakyReLU(0.2)` keeps gradients healthy over 300 epochs and avoids dead neurons.
-- In the decoder, using `kernel_size=4` with `strides=2` (evenly divisible) plus a trailing 3x3 `Conv2D` layer removes checkerboard artifacts that often show up with `kernel_size=3` transposed convolutions.
-- A `sigmoid` output layer matches the `[0, 1]` pixel normalization cleanly.
+I went with strided convolutions over `MaxPooling2D` so downsampling is learned and keeps better spatial layout for reconstruction. Using `BatchNormalization` with `LeakyReLU(0.2)` kept loss curves steady over 300 epochs, and using kernel size 4 with stride 2 in `Conv2DTranspose` plus a trailing 3x3 conv helped avoid checkerboard patterns.
 
-### Second Model: Variational Autoencoder (VAE)
-I chose a **Variational Autoencoder (VAE)** as the second model because it directly addresses the biggest weakness of a standard CAE: while a CAE only cares about reconstructing training images accurately, its latent space is unconstrained and full of gaps, so sampling a random latent point rarely produces a sensible fruit. A VAE enforces a smooth Gaussian prior `N(0, I)` on the latent distribution, making it genuinely generative.
+### Variational Autoencoder (VAE)
+I chose a VAE as the second model because a plain CAE does not constrain its latent space, so random latent points usually decode into junk. By mapping each image to a Gaussian `(z_mean, z_log_var)` and regularizing toward `N(0, I)`, the VAE gives a smooth latent space that can actually sample new fruit images.
 
-- **Encoder (`1,472,352` params):** Same 4-stage strided convolutional backbone (`32 -> 64 -> 128 -> 256`), followed by `Flatten` -> `Dense(256)` + `BN` + `LeakyReLU(0.2)` -> two parallel linear heads for `z_mean (64)` and `z_log_var (64)`, feeding a custom `Sampling` layer (`z = z_mean + exp(0.5 * z_log_var) * eps`).
-- **Decoder (`984,931` params):** Identical architecture and capacity to the CAE decoder so the comparison stays fair.
-- **Total parameters:** `2,457,283`.
-- **Loss & KL annealing:** Summed squared reconstruction error over all pixels plus `beta * KL_divergence`, where `beta` ramps linearly from `0.0` to `0.5` over the first 80 epochs. Warming up the KL weight lets the network learn shapes and colors first before tightening the latent distribution, avoiding posterior collapse.
+- Encoder (1,472,352 params): same 4 conv blocks (`32 -> 64 -> 128 -> 256`), then `Flatten`, `Dense(256)` + `BN` + `LeakyReLU(0.2)`, two linear layers for `z_mean` (64) and `z_log_var` (64), and a custom `Sampling` layer using the reparameterization trick.
+- Decoder (984,931 params): exact same decoder setup as the CAE so the comparison stays fair.
+- Total: 2,457,283 parameters.
 
----
+For the loss, I summed squared pixel error across the image and added `beta * KL`, where `beta` warms up linearly from `0.0` to `0.5` over the first 80 epochs. Without that warmup, the KL term tends to squash the latent space too early and the reconstructions turn blurry.
 
-## 5. Training Results (300 Epochs)
+## 5. Training (300 Epochs)
 
-Both models were trained for **300 epochs** with the **Adam** optimizer (`lr=1e-3`, batch size `32`, `ReduceLROnPlateau` halving LR on validation plateau).
+Both models trained for 300 epochs using Adam (`lr=1e-3`, batch size 32) with `ReduceLROnPlateau` cutting the learning rate by half when validation loss stalls.
 
-- **CAE:** Trained in `787.0 s` (`13.1 min` on CPU). Validation MSE dropped from `0.12876` at epoch 1 down to `0.00423` at epoch 300 (`Train MSE: 0.00339`), with minimal train-val gap thanks to augmentation.
-- **VAE:** Trained in `818.9 s` (`13.7 min` on CPU). Summed reconstruction loss dropped from `910.64` to `63.87`, KL divergence stabilized neatly around `63.91` (no collapse), and validation pixel MSE reached `0.00526`.
+- CAE took 787.0s (~13.1 min on CPU). Validation MSE dropped from `0.12876` at epoch 1 to `0.00423` at epoch 300 (train MSE `0.00339`).
+- VAE took 818.9s (~13.7 min on CPU). Summed reconstruction loss dropped from `910.64` to `63.87`, KL settled around `63.91` without collapsing, and validation pixel MSE ended at `0.00526`.
 
 ![CAE Training Loss](outputs/04_cae_training_loss.png)
 ![VAE Training Loss](outputs/07_vae_training_loss.png)
 
----
+## 6. Test Set Reconstructions (10 Images)
 
-## 6. Reconstruction Results (10 Unseen Test Images)
-
-Below are 10 balanced unseen test images (4 apples, 3 bananas, 3 oranges) compared directly across both models:
+Here are 10 unseen test images (4 apples, 3 bananas, 3 oranges) compared across both models:
 
 ![CAE Reconstructions](outputs/05_cae_reconstructions.png)
 ![VAE Reconstructions](outputs/08_vae_reconstructions.png)
 ![Side-by-Side Comparison](outputs/11_comparison_reconstructions.png)
 
-Both models recover the fruit class, color palette (including red vs. green apples), curved banana contours, citrus stems/leaves, and even an orange slice resting in front of a whole orange. CAE edges and specular highlights are noticeably crisper (typically ~0.7 to 1.7 dB higher PSNR per image), whereas VAE reconstructions look slightly softer — the classic effect of regularizing the latent bottleneck toward a unit Gaussian.
+Both models get the fruit type, colors (including red vs green apples), banana curve, leaves, and even the orange slice right. CAE comes out noticeably sharper (usually 0.7 to 1.7 dB higher PSNR per image), while the VAE outputs look a bit softer because of the KL regularization.
 
----
+## 7. Latent Space Visualization and VAE Sampling
 
-## 7. Latent Space Visualization & VAE Sampling
-
-Extracting the 64-D latent vectors for all 656 fruit images and projecting them with **PCA** and **t-SNE** highlights how differently the two models organize visual features without seeing any class labels:
+Projecting the 64-D latent vectors of all 656 images with PCA and t-SNE shows a pretty clear difference in how the two models organize the data:
 
 ![CAE vs VAE Latent Space](outputs/12_comparison_latent_space.png)
 
-- **Scale and regularization:** CAE latent vectors are unbounded (`std = 6.29`, PCA spanning roughly `-30` to `+35`), whereas VAE `z_mean` stays tightly packed around zero (`std = 0.86`, PCA spanning `-4` to `+4`).
-- **Unsupervised sub-clustering:** In the CAE t-SNE plot, `freshapples` splits into two distinct islands because the model groups **green apples** separately from **red apples** purely by raw color. In the VAE t-SNE plot, KL regularization pulls the fruit categories into cleaner contiguous regions, raising the 2D t-SNE Silhouette score from **0.215 (CAE)** to **0.304 (VAE)**.
-- **Generative sampling:** Because VAE's latent space follows `N(0, I)`, decoding random Gaussian vectors generates recognizable fruit-like images, and linearly interpolating between an encoded green apple and an encoded orange produces a smooth color-and-shape transition:
+- CAE latent coordinates spread out freely (`std = 6.29`, PCA axes running roughly `-30` to `+35`). VAE `z_mean` stays packed near zero (`std = 0.86`, PCA axes around `-4` to `+4`).
+- In the CAE t-SNE plot, `freshapples` breaks into two separate groups because red apples and green apples have totally different colors and the model never sees class labels. In the VAE t-SNE plot, KL regularization pulls the fruit classes into cleaner local clusters, bumping the 2D t-SNE Silhouette score from `0.215` (CAE) up to `0.304` (VAE).
+- Sampling random vectors from `N(0, I)` in the VAE decoder produces fruit-like shapes, and interpolating between a green apple and an orange shifts smoothly from green to orange:
 
 ![VAE Generation and Interpolation](outputs/10_vae_generation_interpolation.png)
 
----
+## 8. Model Comparison
 
-## 8. Model Comparison Summary
-
-| Metric (Unseen Test Set, N = 132) | CAE | VAE | Better Model |
-|---|---:|---:|---|
-| Test MSE (lower is better) | **0.00423** | 0.00528 | CAE |
-| Test MAE (lower is better) | **0.03471** | 0.04007 | CAE |
-| Test RMSE (lower is better) | **0.06500** | 0.07267 | CAE |
-| Test PSNR (higher is better) | **24.70 dB** | 23.61 dB | CAE (+1.09 dB) |
-| Test SSIM (higher is better) | **0.7715** | 0.7461 | CAE (+0.0254) |
-| Per-Class SSIM — Apples / Banana / Oranges | **0.800 / 0.724 / 0.790** | 0.776 / 0.695 / 0.767 | CAE |
-| Latent 64D Silhouette / Davies-Bouldin | **0.063 / 3.776** | 0.041 / 4.415 | CAE |
-| Latent t-SNE 2D Silhouette (higher is better) | 0.215 | **0.304** | VAE (+0.089) |
-| Latent Space Std Dev (regularization) | 6.288 | **0.858** | VAE (close to 1.0) |
-| Can Sample New Fruits from `N(0, I)`? | No | **Yes** | VAE |
-| Total Parameters | **1,636,995** | 2,457,283 | CAE (lighter) |
-| Training Time (300 epochs, CPU) | **787.0 s** | 818.9 s | Similar |
+| Metric (Test Set, N = 132) | CAE | VAE |
+|---|---:|---:|
+| Test MSE | **0.00423** | 0.00528 |
+| Test MAE | **0.03471** | 0.04007 |
+| Test RMSE | **0.06500** | 0.07267 |
+| Test PSNR | **24.70 dB** | 23.61 dB |
+| Test SSIM | **0.7715** | 0.7461 |
+| Per-Class SSIM (Apples / Banana / Oranges) | **0.800 / 0.724 / 0.790** | 0.776 / 0.695 / 0.767 |
+| 64D Silhouette / Davies-Bouldin | **0.063 / 3.776** | 0.041 / 4.415 |
+| t-SNE 2D Silhouette | 0.215 | **0.304** |
+| Latent Std Dev | 6.288 | **0.858** |
+| Random Prior Sampling `z ~ N(0, I)` | No | **Yes** |
+| Total Parameters | **1,636,995** | 2,457,283 |
+| Training Time (300 epochs, CPU) | **787.0 s** | 818.9 s |
 
 ![Quantitative Metrics Comparison](outputs/13_comparison_metrics.png)
 
-### Key Takeaways
-- **Choose CAE when reconstruction fidelity or compression is the goal.** Without a KL penalty competing against pixel accuracy, the CAE beats the VAE across every error metric on all three classes (reaching `24.96 dB` PSNR on oranges and `0.800` SSIM on apples).
-- **Choose VAE when representation smoothness and generation matter.** Giving up roughly `1.1 dB` of PSNR buys a compact, continuous Gaussian latent space with stronger local manifold clustering (`t-SNE Silhouette 0.304` vs `0.215`), smooth cross-fruit interpolation, and the ability to sample new images directly from noise.
-- **Hardest class for both models:** `freshbanana` consistently scores lowest on SSIM (`0.724` CAE, `0.695` VAE) and PSNR (`24.23` / `23.15 dB`), largely because thin curved tips, dark stems, multi-banana bunches, and wide aspect ratios lose more fine detail at `64 x 64` than round apples and oranges do.
+Overall, the trade-off is what you would expect. The CAE beats the VAE on every reconstruction metric (about 1.1 dB higher PSNR and +0.025 SSIM) since it only has to care about pixel accuracy, so it is the better pick for pure compression or sharp reconstructions. The VAE loses a bit of sharpness, but in return it learns a bounded, continuous latent space with better t-SNE clustering (`0.304` vs `0.215`) and lets you sample or interpolate new fruit images. Across both models, `freshbanana` was the hardest class (`0.724` / `0.695` SSIM) because thin banana stems, bunches, and wide aspect ratios lose more detail at 64x64 than round apples and oranges.
