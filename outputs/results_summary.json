@@ -1,0 +1,168 @@
+{
+  "config": {
+    "img_size": 64,
+    "latent_dim": 64,
+    "batch_size": 32,
+    "epochs": 300,
+    "learning_rate": 0.001,
+    "kl_warmup_epochs": 80,
+    "beta_max": 0.5,
+    "train_count": 524,
+    "test_count": 132
+  },
+  "eda": {
+    "freshapples": {
+      "count": 232,
+      "modes": [
+        "RGBA"
+      ],
+      "width_min_med_max": [
+        150,
+        376.0,
+        584
+      ],
+      "height_min_med_max": [
+        142,
+        384.0,
+        510
+      ],
+      "aspect_median": 1.0050282840980516,
+      "brightness_mean_std": [
+        188.20202784702695,
+        21.029375953178793
+      ],
+      "contrast_mean": 61.09839008594381,
+      "multi_object_est_pct": 13.793103448275861
+    },
+    "freshbanana": {
+      "count": 218,
+      "modes": [
+        "RGBA"
+      ],
+      "width_min_med_max": [
+        174,
+        532.0,
+        862
+      ],
+      "height_min_med_max": [
+        128,
+        391.0,
+        496
+      ],
+      "aspect_median": 1.375196530224993,
+      "brightness_mean_std": [
+        222.89709857625698,
+        22.734395412751926
+      ],
+      "contrast_mean": 32.0217333846136,
+      "multi_object_est_pct": 7.339449541284404
+    },
+    "freshoranges": {
+      "count": 206,
+      "modes": [
+        "RGBA"
+      ],
+      "width_min_med_max": [
+        144,
+        355.0,
+        750
+      ],
+      "height_min_med_max": [
+        138,
+        330.0,
+        478
+      ],
+      "aspect_median": 1.1081081081081081,
+      "brightness_mean_std": [
+        189.65714767604197,
+        13.806507923851584
+      ],
+      "contrast_mean": 48.964201612379945,
+      "multi_object_est_pct": 7.281553398058253
+    }
+  },
+  "cae": {
+    "encoder_params": 652064,
+    "decoder_params": 984931,
+    "total_params": 1636995,
+    "train_time_sec": 787.0,
+    "final_train_mse": 0.00339,
+    "final_val_mse": 0.00423,
+    "test_mse": 0.004225499927997589,
+    "test_mae": 0.0347103588283062,
+    "test_rmse": 0.06500384548622942,
+    "test_psnr": 24.701116130851943,
+    "test_ssim": 0.7715461725989977,
+    "per_class": {
+      "freshapples": {
+        "mse": 0.0035674292594194412,
+        "psnr": 24.91512395989832,
+        "ssim": 0.7996158270125694
+      },
+      "freshbanana": {
+        "mse": 0.005111801903694868,
+        "psnr": 24.229486543629722,
+        "ssim": 0.7243049625645984
+      },
+      "freshoranges": {
+        "mse": 0.004028719384223223,
+        "psnr": 24.961929152134815,
+        "ssim": 0.7900666478203564
+      }
+    },
+    "latent": {
+      "pca_explained_var": [
+        0.09787441790103912,
+        0.06617569923400879
+      ],
+      "silhouette_64d": 0.0627787783741951,
+      "davies_bouldin_64d": 3.7760586840797252,
+      "silhouette_tsne_2d": 0.21529072523117065,
+      "latent_mean_abs": 4.935009479522705,
+      "latent_std": 6.287947654724121
+    }
+  },
+  "vae": {
+    "encoder_params": 1472352,
+    "decoder_params": 984931,
+    "total_params": 2457283,
+    "train_time_sec": 818.9,
+    "final_train_recon": 63.872615814208984,
+    "final_train_kl": 63.908424377441406,
+    "final_train_mse": 0.005197967402637005,
+    "final_val_mse": 0.005259966943413019,
+    "test_mse": 0.005280364770442247,
+    "test_mae": 0.040069736540317535,
+    "test_rmse": 0.07266611844898727,
+    "test_psnr": 23.60762638813255,
+    "test_ssim": 0.7460959123616869,
+    "per_class": {
+      "freshapples": {
+        "mse": 0.004630406852811575,
+        "psnr": 23.774562726874382,
+        "ssim": 0.7756585428055297
+      },
+      "freshbanana": {
+        "mse": 0.006165053229779005,
+        "psnr": 23.147083640642833,
+        "ssim": 0.6952111053873192
+      },
+      "freshoranges": {
+        "mse": 0.005076015833765268,
+        "psnr": 23.910501338588176,
+        "ssim": 0.7668151288497739
+      }
+    },
+    "latent": {
+      "pca_explained_var": [
+        0.05983014777302742,
+        0.054231539368629456
+      ],
+      "silhouette_64d": 0.04110334813594818,
+      "davies_bouldin_64d": 4.415112022488746,
+      "silhouette_tsne_2d": 0.3042908310890198,
+      "latent_mean_abs": 0.6458567976951599,
+      "latent_std": 0.8577572703361511
+    }
+  }
+}
